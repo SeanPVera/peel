@@ -1,0 +1,6 @@
+peel
+.DS_Store
+*.dmg
+*.7z
+*.zip
+build/

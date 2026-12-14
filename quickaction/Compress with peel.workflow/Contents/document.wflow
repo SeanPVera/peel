@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AMDocumentVersion</key>
+	<string>2</string>
+	<key>actions</key>
+	<array>
+		<dict>
+			<key>action</key>
+			<dict>
+				<key>AMAccepts</key>
+				<dict>
+					<key>Container</key>
+					<string>List</string>
+					<key>Optional</key>
+					<true/>
+					<key>Types</key>
+					<array>
+						<string>com.apple.cocoa.string</string>
+					</array>
+				</dict>
+				<key>AMActionVersion</key>
+				<string>2.0.3</string>
+				<key>AMParameterProperties</key>
+				<dict>
+					<key>COMMAND_STRING</key>
+					<dict/>
+					<key>CheckedForUserDefaultShell</key>
+					<dict/>
+					<key>inputMethod</key>
+					<dict/>
+					<key>shell</key>
+					<dict/>
+					<key>source</key>
+					<dict/>
+				</dict>
+				<key>AMProvides</key>
+				<dict>
+					<key>Container</key>
+					<string>List</string>
+					<key>Types</key>
+					<array>
+						<string>com.apple.cocoa.string</string>
+					</array>
+				</dict>
+				<key>ActionBundlePath</key>
+				<string>/System/Library/Automator/Run Shell Script.action</string>
+				<key>ActionName</key>
+				<string>Run Shell Script</string>
+				<key>ActionParameters</key>
+				<dict>
+					<key>COMMAND_STRING</key>
+					<string>#!/bin/zsh
+set -eu
+fail() { print -u2 -r -- "$1"; exit 1; }
+(( $# &gt; 0 )) || fail "Select files or folders in Finder."
+# Prefer an installed copy. Spotlight also supports a relocated peel.app.
+app=
+for candidate in "$HOME/Applications/peel.app" /Applications/peel.app; do
+    if [[ -x "$candidate/Contents/Resources/peel" ]]; then
+        app=$candidate
+        break
+    fi
+done
+if [[ -z "$app" ]]; then
+    app=$(/usr/bin/mdfind 'kMDItemCFBundleIdentifier == "com.seanpvera.peel"' | /usr/bin/head -n 1)
+fi
+cli="$app/Contents/Resources/peel"
+[[ -n "$app" &amp;&amp; -x "$cli" ]] || fail "Move peel.app to Applications, then try again."
+parent="${1:h}"
+stem=Archive
+if (( $# == 1 )); then stem="${1:t}"; fi
+for item in "$@"; do
+    [[ "${item:h}" == "$parent" ]] || fail "Select items from the same folder."
+    case "${item:t}" in
+        -*|@*|*\**|*\?*|'') fail "Rename the selected item before compressing." ;;
+    esac
+done
+stage=$(/usr/bin/mktemp -d "$parent/.peel-XXXXXXXX")
+trap '/bin/rmdir "$stage" 2&gt;/dev/null || true' EXIT
+"$cli" c "$@" -o "$stage/archive.7z" &gt;/dev/null
+output="$parent/$stem.7z"
+i=2
+while [[ -e "$output" || -L "$output" || -e "$output.001" ]]; do
+    output="$parent/$stem $i.7z"
+    ((i += 1))
+done
+/bin/mv -n "$stage/archive.7z" "$output"
+[[ ! -e "$stage/archive.7z" ]] || fail "Name collision. Archive remains at $stage/archive.7z."
+print -r -- "$output"
+</string>
+					<key>CheckedForUserDefaultShell</key>
+					<true/>
+					<key>inputMethod</key>
+					<integer>1</integer>
+					<key>shell</key>
+					<string>/bin/zsh</string>
+					<key>source</key>
+					<string></string>
+				</dict>
+				<key>BundleIdentifier</key>
+				<string>com.apple.RunShellScript</string>
+				<key>CFBundleVersion</key>
+				<string>2.0.3</string>
+				<key>CanShowSelectedItemsWhenRun</key>
+				<false/>
+				<key>CanShowWhenRun</key>
+				<true/>
+				<key>ClassName</key>
+				<string>RunShellScriptAction</string>
+				<key>InputUUID</key>
+				<string>1E183CB0-411B-4D71-9CD5-AAC46467F7E2</string>
+				<key>OutputUUID</key>
+				<string>262D5013-8158-4FDD-9573-C739670B804A</string>
+				<key>UUID</key>
+				<string>BFFF4087-2974-4146-9640-2918CBCC3FAF</string>
+				<key>isViewVisible</key>
+				<true/>
+				<key>location</key>
+				<string>309.000000:401.000000</string>
+			</dict>
+			<key>isViewVisible</key>
+			<true/>
+		</dict>
+	</array>
+	<key>connectors</key>
+	<dict/>
+	<key>workflowMetaData</key>
+	<dict>
+		<key>inputTypeIdentifier</key>
+		<string>com.apple.Automator.fileSystemObject</string>
+		<key>outputTypeIdentifier</key>
+		<string>com.apple.Automator.nothing</string>
+		<key>serviceApplicationBundleID</key>
+		<string>com.apple.finder</string>
+		<key>serviceApplicationPath</key>
+		<string>/System/Library/CoreServices/Finder.app</string>
+		<key>serviceInputTypeIdentifier</key>
+		<string>com.apple.Automator.fileSystemObject</string>
+		<key>serviceOutputTypeIdentifier</key>
+		<string>com.apple.Automator.nothing</string>
+		<key>serviceProcessesInput</key>
+		<false/>
+		<key>workflowTypeIdentifier</key>
+		<string>com.apple.Automator.servicesMenu</string>
+	</dict>
+</dict>
+</plist>

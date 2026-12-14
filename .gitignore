@@ -4,3 +4,6 @@ peel
 *.7z
 *.zip
 build/
+
+.build/
+.swiftpm/

@@ -88,7 +88,7 @@ struct PreferencesView: View {
                     Spacer()
                 }
 
-                Text("Registers Peel with Launch Services for 7z, ZIP, RAR, TAR, GZIP, BZIP2, XZ, ZSTD, DMG, ISO, WIM, and 40+ archive extensions.")
+                Text("Registers Peel with Launch Services for 7z, ZIP, RAR, TAR, GZIP, BZIP2, XZ, ZSTD, Brotli, LZ4, CAB, and related archive formats (leaves .dmg, .iso, and .pkg with macOS).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -106,9 +106,8 @@ struct PreferencesView: View {
     private func registerAsDefaultArchiver() {
         viewModel.isRegisteringDefault = true
         viewModel.defaultAppStatus = nil
-        let exts = viewModel.catalog.allExtensions
         Task {
-            let result = await PeelPreferences.registerAsDefaultArchiveHandler(extensions: exts)
+            let result = await PeelPreferences.registerAsDefaultArchiveHandler()
             await MainActor.run {
                 viewModel.isRegisteringDefault = false
                 if result.registeredCount > 0 {

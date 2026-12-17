@@ -33,7 +33,7 @@ Core formats (`zip`, `tar`, `gzip`, `bzip2`, `dmg`, `iso`) need nothing beyond m
 
 ## Building the macOS GUI App (`Peel.app`)
 
-Requires macOS 13+ and Swift 5.9+ (Xcode or Command Line Tools).
+Requires macOS 13+ and Swift 6.0+ (Xcode 16+ or Command Line Tools).
 
 ```bash
 # One-step release build -> build/Peel.app (ad-hoc signed, < 2 MB)

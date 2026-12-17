@@ -75,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupFloatingDropWindow() {
         let rootView = DropWindowContentView(
             viewModel: viewModel,
+            preferences: viewModel.preferences,
             onCloseWindow: { [weak self] in
                 self?.dropWindow?.orderOut(nil)
             },

@@ -134,6 +134,7 @@
                 <string>com.google.android.package-archive</string>
                 <string>com.microsoft.cab</string>
                 <string>com.microsoft.msi-installer</string>
+                <string>io.github.seanpvera.peel.legacy-archive</string>
                 <string>io.github.seanpvera.peel.package-archive</string>
             </array>
         </dict>
@@ -567,6 +568,33 @@
         </dict>
         <dict>
             <key>UTTypeIdentifier</key>
+            <string>io.github.seanpvera.peel.legacy-archive</string>
+            <key>UTTypeDescription</key>
+            <string>Compressed Archive</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.archive</string>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>pax</string>
+                    <string>cpio</string>
+                    <string>cpgz</string>
+                    <string>cpt</string>
+                    <string>lzh</string>
+                    <string>lha</string>
+                    <string>arj</string>
+                    <string>taz</string>
+                    <string>tbz</string>
+                    <string>tbz2</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
             <string>io.github.seanpvera.peel.package-archive</string>
             <key>UTTypeDescription</key>
             <string>Package &amp; Container Archive</string>
@@ -586,10 +614,6 @@
                     <string>appxupload</string>
                     <string>xar</string>
                     <string>pkg</string>
-                    <string>pax</string>
-                    <string>cpio</string>
-                    <string>cpgz</string>
-                    <string>cpt</string>
                     <string>jar</string>
                     <string>war</string>
                     <string>aar</string>
@@ -597,16 +621,10 @@
                     <string>xpi</string>
                     <string>wpress</string>
                     <string>spk</string>
-                    <string>lzh</string>
-                    <string>lha</string>
-                    <string>arj</string>
                     <string>chm</string>
                     <string>chi</string>
                     <string>rpm</string>
                     <string>deb</string>
-                    <string>taz</string>
-                    <string>tbz</string>
-                    <string>tbz2</string>
                 </array>
             </dict>
         </dict>

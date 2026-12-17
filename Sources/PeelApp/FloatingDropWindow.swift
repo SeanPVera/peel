@@ -12,7 +12,7 @@ final class FloatingDropWindow: NSWindow {
     init(contentViewController: NSViewController) {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 328, height: 416),
-            styleMask: [.borderless, .fullSizeContentView],
+            styleMask: [.borderless, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -33,6 +33,14 @@ final class FloatingDropWindow: NSWindow {
     // Required on borderless NSWindow so SecureField & TextField receive keyboard focus
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    override func performMiniaturize(_ sender: Any?) {
+        miniaturize(sender)
+    }
+
+    override func performClose(_ sender: Any?) {
+        orderOut(sender)
+    }
 
     private func extractFileURLs(from sender: NSDraggingInfo) -> [URL] {
         let pb = sender.draggingPasteboard
@@ -178,6 +186,7 @@ struct FrostedWindowMaterial: NSViewRepresentable {
 
 struct DropWindowContentView: View {
     @ObservedObject var viewModel: AppViewModel
+    @ObservedObject var preferences: PeelPreferences
     let onCloseWindow: () -> Void
     let onMinimizeWindow: () -> Void
     let onOpenPreferences: () -> Void
@@ -428,7 +437,7 @@ struct DropWindowContentView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                 Spacer()
-                if viewModel.preferences.deleteSourceAfterCompress {
+                if preferences.deleteSourceAfterCompress {
                     Label("Trash source", systemImage: "trash")
                         .font(.system(size: 10))
                         .foregroundStyle(.orange)

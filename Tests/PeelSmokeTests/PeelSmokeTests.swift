@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 import PeelAppBundle
 import PeelKit
 
@@ -283,5 +284,78 @@ struct PeelSmokeTests {
         )
         let restoredPayload = try Data(contentsOf: extracted.appendingPathComponent("ChunkedData/blob.bin"))
         #expect(restoredPayload == payload)
+    }
+
+    @Test("Default-app UTI allowlist includes archives and excludes disk images, installers, and executables")
+    func defaultArchiveAllowlistExcludesSystemTypes() {
+        let allowed = PeelPreferences.defaultArchiveContentTypes()
+        let ids = Set(allowed.map(\.identifier))
+
+        #expect(allowed.contains(.zip))
+        #expect(allowed.contains(.gzip))
+        #expect(allowed.contains(.bz2))
+
+        let forbiddenIDs: [String] = [
+            "com.apple.installer-package-archive",
+            "com.apple.disk-image-udif",
+            "public.iso-image",
+            "public.disk-image",
+            "com.apple.xip-archive",
+            "com.microsoft.windows-executable",
+            "com.microsoft.msi-installer",
+            "com.sun.java-archive",
+            "io.github.seanpvera.peel.package-archive",
+            "io.github.seanpvera.peel.disk-container"
+        ]
+        for forbidden in forbiddenIDs {
+            #expect(!ids.contains(forbidden), "Default handler allowlist must not include \(forbidden)")
+        }
+
+        for ut in allowed {
+            #expect(!ut.conforms(to: .diskImage))
+            #expect(!ut.conforms(to: .executable))
+            #expect(!ut.conforms(to: .application))
+        }
+    }
+
+    @Test("resolveCreatedArchiveURL rejects missing archive even when parent directory exists")
+    func resolveCreatedArchiveURLSafety() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peel-created-check-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let missingISO = tmp.appendingPathComponent("Disc.iso")
+        // Parent directory exists, but Disc.iso does not -> must return nil so sources are never trashed
+        #expect(ArchiveNaming.resolveCreatedArchiveURL(forReportedPath: missingISO.path) == nil)
+        // Reveal fallback still returns parent folder for Finder display
+        #expect(ArchiveNaming.resolveRevealURL(forReportedPath: missingISO.path).path == tmp.path)
+
+        // hdiutil UDTO writes `Disc.iso.cdr` -> detected as real created archive
+        let cdrURL = tmp.appendingPathComponent("Disc.iso.cdr")
+        try Data("iso".utf8).write(to: cdrURL)
+        #expect(ArchiveNaming.resolveCreatedArchiveURL(forReportedPath: missingISO.path)?.path == cdrURL.path)
+    }
+
+    @Test("Missing archive surfaces badUsage CLI error instead of prompting for password")
+    func missingArchiveDoesNotPromptForPassword() async throws {
+        let runner = try PeelRunner(binaryURL: BundledApp.embeddedPeelURL)
+        let bogus = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nonexistent-\(UUID().uuidString).7z")
+        let outDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nonexistent-out-\(UUID().uuidString)")
+
+        var caughtError: PeelCLIError?
+        do {
+            _ = try await runner.extract(archive: bogus, outputDir: outDir, password: nil)
+        } catch let err as PeelCLIError {
+            caughtError = err
+        }
+
+        if case .commandFailed(let msg) = caughtError {
+            #expect(msg.contains("archive not found"))
+        } else {
+            Issue.record("Expected .commandFailed for missing archive, got \(String(describing: caughtError))")
+        }
     }
 }

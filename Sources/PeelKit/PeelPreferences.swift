@@ -30,6 +30,70 @@ public final class PeelPreferences: ObservableObject {
         static let chooseDestinationOnExtract = "peel.chooseDestinationOnExtract"
     }
 
+    /// Explicit allowlist of pure archive extensions safe to claim as default handler
+    /// (excludes disk images like .dmg/.iso/.img, installers like .pkg/.msi/.xip, executables like .exe, and .jar/.apk/.ipa).
+    public static let defaultHandlerArchiveExtensions: [String] = [
+        "7z", "001", "zip", "zipx", "rar",
+        "tar", "gz", "tgz", "taz",
+        "bz2", "tbz", "tbz2",
+        "xz", "txz",
+        "zst", "zstd", "tzst",
+        "br", "brotli",
+        "lz4", "tlz4",
+        "lz", "lzip",
+        "lrz", "lzma", "lzo", "zpaq",
+        "cab", "cpio", "cpgz", "pax", "cpt", "lzh", "lha", "arj"
+    ]
+
+    public static let defaultHandlerAllowedUTIdentifiers: [String] = [
+        "org.7-zip.7-zip-archive",
+        "io.github.seanpvera.peel.multivolume",
+        "public.zip-archive",
+        "com.pkware.zip-archive",
+        "com.winzip.zipx-archive",
+        "com.rarlab.rar-archive",
+        "public.tar-archive",
+        "org.gnu.gnu-zip-archive",
+        "org.gnu.gnu-zip-tar-archive",
+        "public.bzip2-archive",
+        "org.bzip.bzip2-archive",
+        "org.bzip.bzip2-tar-archive",
+        "org.tukaani.xz-archive",
+        "org.tukaani.xz-tar-archive",
+        "com.facebook.zstandard-archive",
+        "org.brotli.brotli-archive",
+        "org.lz4.lz4-archive",
+        "org.nongnu.lzip-archive",
+        "io.github.seanpvera.peel.lrzip-archive",
+        "io.github.seanpvera.peel.lzma-archive",
+        "io.github.seanpvera.peel.lzop-archive",
+        "io.github.seanpvera.peel.zpaq-archive",
+        "com.microsoft.cab",
+        "io.github.seanpvera.peel.legacy-archive"
+    ]
+
+    private static let excludedDefaultUTIdentifiers: Set<String> = [
+        "public.item",
+        "public.folder",
+        "public.data",
+        "public.content",
+        "public.archive",
+        "public.disk-image",
+        "public.iso-image",
+        "com.apple.disk-image-udif",
+        "com.apple.installer-package-archive",
+        "com.apple.xar-archive",
+        "com.apple.xip-archive",
+        "com.apple.itunes.ipa",
+        "com.google.android.package-archive",
+        "com.sun.java-archive",
+        "com.microsoft.windows-executable",
+        "com.microsoft.msi-installer",
+        "com.microsoft.wim-archive",
+        "io.github.seanpvera.peel.disk-container",
+        "io.github.seanpvera.peel.package-archive"
+    ]
+
     private let defaults: UserDefaults
 
     @Published public var defaultFormat: String {
@@ -77,44 +141,43 @@ public final class PeelPreferences: ObservableObject {
         }
     }
 
-    /// Registers Peel.app with Launch Services as the default handler for declared archive UTTypes.
+    /// Computes the safe allowlist of archive UTTypes to register when setting Peel as default archiver.
+    public static func defaultArchiveContentTypes() -> Set<UTType> {
+        var candidates: Set<UTType> = [.zip, .gzip, .bz2]
+
+        for id in defaultHandlerAllowedUTIdentifiers {
+            if let ut = UTType(id) {
+                candidates.insert(ut)
+            }
+        }
+
+        for ext in defaultHandlerArchiveExtensions {
+            if let ut = UTType(filenameExtension: ext) {
+                candidates.insert(ut)
+            }
+        }
+
+        return candidates.filter { ut in
+            if excludedDefaultUTIdentifiers.contains(ut.identifier) {
+                return false
+            }
+            if ut.conforms(to: .diskImage) || ut.conforms(to: .executable) || ut.conforms(to: .application) {
+                return false
+            }
+            if let installerPkg = UTType("com.apple.installer-package-archive"),
+               ut.conforms(to: installerPkg) {
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Registers Peel.app with Launch Services as the default handler for allowlisted archive UTTypes.
     public static func registerAsDefaultArchiveHandler(
-        bundle: Bundle = .main,
-        extensions: [String]
+        bundle: Bundle = .main
     ) async -> (registeredCount: Int, errors: [String]) {
         let appURL = bundle.bundleURL
-        var contentTypes: Set<UTType> = [
-            .zip,
-            .gzip,
-            .bz2,
-            .archive
-        ]
-
-        // Collect UTTypes from Info.plist CFBundleDocumentTypes (excluding generic drop types)
-        let ignoredTypes: Set<String> = ["public.item", "public.folder", "public.data", "public.content"]
-        if let docTypes = bundle.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]] {
-            for doc in docTypes {
-                if let itemTypes = doc["LSItemContentTypes"] as? [String] {
-                    for identifier in itemTypes where !ignoredTypes.contains(identifier) {
-                        if let ut = UTType(identifier) {
-                            contentTypes.insert(ut)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Also resolve UTTypes by filename extension for all archive extensions
-        for ext in extensions {
-            let leafExt = ext.components(separatedBy: ".").last ?? ext
-            if let ut = UTType(filenameExtension: leafExt),
-               !ignoredTypes.contains(ut.identifier) {
-                contentTypes.insert(ut)
-            }
-        }
-
-        // Remove abstract `public.archive` if specific types exist so we bind concrete types cleanly
-        contentTypes.remove(.archive)
+        let contentTypes = defaultArchiveContentTypes()
 
         var okCount = 0
         var failures: [String] = []

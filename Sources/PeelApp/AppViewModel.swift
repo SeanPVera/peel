@@ -28,6 +28,8 @@ final class AppViewModel: ObservableObject {
     private(set) var runner: PeelRunner?
     private var startupError: String?
     private var sizePollTimer: Timer?
+    private var isMeasuringSize: Bool = false
+    private var pollGeneration: UInt64 = 0
 
     var onFloatingPinChanged: ((Bool) -> Void)?
 
@@ -87,8 +89,22 @@ final class AppViewModel: ObservableObject {
 
     // MARK: - Unified Drop & Open Entry Point
 
+    /// Deduplicates standardized file URLs while preserving input order.
+    nonisolated static func deduplicateURLs(_ rawURLs: [URL]) -> [URL] {
+        var seen = Set<String>()
+        var result: [URL] = []
+        result.reserveCapacity(rawURLs.count)
+        for raw in rawURLs {
+            let std = raw.standardizedFileURL
+            if seen.insert(std.path).inserted {
+                result.append(std)
+            }
+        }
+        return result
+    }
+
     func handleIncomingURLs(_ rawURLs: [URL]) {
-        let urls = rawURLs.map { $0.standardizedFileURL }
+        let urls = Self.deduplicateURLs(rawURLs)
         guard !urls.isEmpty else { return }
 
         guard let runner else {
@@ -101,7 +117,17 @@ final class AppViewModel: ObservableObject {
             return
         }
 
+        // Claim busy state synchronously before launching async inspection / modal prompts
+        // so concurrent drops or Dock opens cannot race.
+        isBusy = true
+        statusHeadline = "Inspecting items…"
+
         Task {
+            defer {
+                stopOutputSizePolling()
+                isBusy = false
+                statusHeadline = ""
+            }
             await processIncomingURLs(urls, runner: runner)
         }
     }
@@ -145,9 +171,13 @@ final class AppViewModel: ObservableObject {
 
             let allArchives = !inspections.isEmpty && inspections.allSatisfy(\.isArchive)
             if allArchives {
+                let map = Dictionary(
+                    inspections.map { ($0.url, $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
                 await runExtractFlow(
                     archives: inspections.map(\.url),
-                    inspectionsByURL: Dictionary(uniqueKeysWithValues: inspections.map { ($0.url, $0) }),
+                    inspectionsByURL: map,
                     runner: runner
                 )
             } else {
@@ -162,7 +192,6 @@ final class AppViewModel: ObservableObject {
         let paths = Set(urls.map(\.path))
         return urls.filter { url in
             let name = url.lastPathComponent
-            // .002 ... .999 when .001 is also dropped
             if let range = name.range(of: #"\.\d{3}$"#, options: .regularExpression) {
                 let suffix = String(name[range])
                 if suffix != ".001" {
@@ -171,7 +200,6 @@ final class AppViewModel: ObservableObject {
                     if paths.contains(leadPath) { return false }
                 }
             }
-            // .z01, .z02... when .zip is also dropped
             if let range = name.range(of: #"\.z\d{2,}$"#, options: [.regularExpression, .caseInsensitive]) {
                 let leadName = String(name[..<range.lowerBound]) + ".zip"
                 let leadPath = url.deletingLastPathComponent().appendingPathComponent(leadName).path
@@ -206,16 +234,10 @@ final class AppViewModel: ObservableObject {
         )
         let effectivePassword: String? = (fmtInfo.supportsPasswordOnCreate && !password.isEmpty) ? password : nil
 
-        isBusy = true
         lastCompletedURL = nil
         statusHeadline = "Compressing to \(outputURL.lastPathComponent)…"
         startOutputSizePolling(targetURL: outputURL)
-
-        defer {
-            stopOutputSizePolling()
-            isBusy = false
-            statusHeadline = ""
-        }
+        defer { stopOutputSizePolling() }
 
         do {
             let finalURL = try await runner.compress(
@@ -226,14 +248,16 @@ final class AppViewModel: ObservableObject {
                 split: splitFlag
             )
 
-            // Optional opt-in trash of source items — ONLY via NSWorkspace.recycle, never rm
+            // Optional opt-in trash of source items — ONLY via NSWorkspace.recycle, never rm,
+            // and ONLY after verifying an actual output archive file exists (never a parent-dir fallback).
             if preferences.deleteSourceAfterCompress,
-               FileManager.default.fileExists(atPath: finalURL.path) {
+               let verifiedArchive = ArchiveNaming.resolveCreatedArchiveURL(forReportedPath: outputURL.path),
+               !inputs.map(\.standardizedFileURL).contains(verifiedArchive.standardizedFileURL) {
                 do {
                     try await PeelPreferences.moveSourcesToTrash(inputs)
                 } catch {
                     presentFriendlyValidationAlert(
-                        message: "Archive created at \(finalURL.lastPathComponent), but moving source files to Trash failed: \(error.localizedDescription)"
+                        message: "Archive created at \(verifiedArchive.lastPathComponent), but moving source files to Trash failed: \(error.localizedDescription)"
                     )
                 }
             }
@@ -265,13 +289,8 @@ final class AppViewModel: ObservableObject {
             explicitParent = chosen
         }
 
-        isBusy = true
         lastCompletedURL = nil
-        defer {
-            stopOutputSizePolling()
-            isBusy = false
-            statusHeadline = ""
-        }
+        defer { stopOutputSizePolling() }
 
         for archive in archives {
             statusHeadline = "Extracting \(archive.lastPathComponent)…"
@@ -304,7 +323,6 @@ final class AppViewModel: ObservableObject {
                     outputURL: successURL
                 )
             } else {
-                // Error already displayed or user cancelled
                 break
             }
         }
@@ -316,7 +334,6 @@ final class AppViewModel: ObservableObject {
         inspection: PeelFileInspection?,
         runner: PeelRunner
     ) async -> URL? {
-        // First attempt without password
         do {
             return try await runner.extract(
                 archive: archive,
@@ -325,7 +342,6 @@ final class AppViewModel: ObservableObject {
                 inspection: inspection
             )
         } catch PeelCLIError.passwordRequired {
-            // Prompt user for password and retry with `-p`
             while true {
                 guard let enteredPassword = promptArchivePassword(for: archive) else {
                     return nil
@@ -359,25 +375,43 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Live Output Size Polling (Bonus Progress Detail)
+    // MARK: - Off-Main-Thread Output Size Polling
 
     private func startOutputSizePolling(targetURL: URL) {
         stopOutputSizePolling()
-        activeByteSizeText = nil
+        let generation = pollGeneration
         sizePollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let bytes = Self.measureCurrentBytes(at: targetURL)
-            Task { @MainActor in
-                if bytes > 0 {
-                    self.activeByteSizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            Task { @MainActor [weak self] in
+                guard let self,
+                      self.isBusy,
+                      !self.isMeasuringSize,
+                      self.pollGeneration == generation else {
+                    return
+                }
+                self.isMeasuringSize = true
+                DispatchQueue.global(qos: .utility).async { [weak self] in
+                    let bytes = Self.measureCurrentBytes(at: targetURL)
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.isMeasuringSize = false
+                        guard self.isBusy, self.pollGeneration == generation else { return }
+                        if bytes > 0 {
+                            self.activeByteSizeText = ByteCountFormatter.string(
+                                fromByteCount: bytes,
+                                countStyle: .file
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 
     private func stopOutputSizePolling() {
+        pollGeneration &+= 1
         sizePollTimer?.invalidate()
         sizePollTimer = nil
+        isMeasuringSize = false
         activeByteSizeText = nil
     }
 
@@ -396,9 +430,10 @@ final class AppViewModel: ObservableObject {
             }
             return total
         }
-        // Check `.001` volumes if splitting
-        let part1 = url.path + ".001"
-        if fm.fileExists(atPath: part1) {
+        if fm.fileExists(atPath: url.path + ".cdr") {
+            return (try? fm.attributesOfItem(atPath: url.path + ".cdr")[.size] as? Int64) ?? 0
+        }
+        if fm.fileExists(atPath: url.path + ".001") || fm.fileExists(atPath: url.path + ".aa") {
             let parent = url.deletingLastPathComponent()
             let prefix = url.lastPathComponent + "."
             let siblings = (try? fm.contentsOfDirectory(atPath: parent.path)) ?? []
@@ -491,7 +526,6 @@ final class AppViewModel: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "Operation Failed"
-        // Verbatim stderr line starting with `Error: ` per CLI contract
         alert.informativeText = cliErrorLine
         alert.addButton(withTitle: "OK")
         alert.runModal()

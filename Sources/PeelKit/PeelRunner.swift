@@ -336,9 +336,14 @@ public final class PeelRunner: @unchecked Sendable {
         }
 
         // In `peel.swift` v0.2.0, `extract()` catches `PeelError.toolFailed` across its extractor
-        // loop and falls through to `PeelError.missingTool`. If at least one extractor binary for
-        // an encryption-capable format actually exists on disk, the extractor ran and rejected the
-        // unauthenticated extraction attempt (e.g. AES-256 7z or ZipCrypto zip).
+        // loop and falls through to `PeelError.missingTool` ("required tool '...' not found — install it with: ...").
+        // Gate this fallback on the archive existing and stderr matching that swallowed `missingTool` message
+        // so `badUsage` errors (e.g. "archive not found") never trigger a false password prompt.
+        guard FileManager.default.fileExists(atPath: archive.path),
+              stderrLine.contains("not found — install it with:") else {
+            return false
+        }
+
         let formatName = inspection?.detectedFormat
             ?? FormatCatalog.fallback.detectFormat(
                 forFileName: archive.lastPathComponent.replacingOccurrences(

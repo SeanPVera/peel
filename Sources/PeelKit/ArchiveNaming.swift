@@ -44,6 +44,7 @@ public enum ArchiveNaming {
     private static func archiveSetExists(at candidate: URL, fileManager: FileManager) -> Bool {
         let path = candidate.path
         return fileManager.fileExists(atPath: path)
+            || fileManager.fileExists(atPath: path + ".cdr")
             || fileManager.fileExists(atPath: path + ".001")
             || fileManager.fileExists(atPath: path + ".aa")
     }
@@ -89,16 +90,29 @@ public enum ArchiveNaming {
         return fallback.isEmpty ? withoutVolume : fallback
     }
 
-    /// Resolves the actual created artifact on disk for Finder reveal (handles `.001` and `.aa` split volumes).
+    /// Returns the actual created archive file URL on disk (including `.001`, `.aa`, or `hdiutil`'s `.cdr` suffix),
+    /// or `nil` if no output archive file exists at the reported location.
+    public static func resolveCreatedArchiveURL(
+        forReportedPath path: String,
+        fileManager: FileManager = .default
+    ) -> URL? {
+        for candidate in [path, path + ".cdr", path + ".001", path + ".aa"] {
+            var isDir: ObjCBool = false
+            if fileManager.fileExists(atPath: candidate, isDirectory: &isDir), !isDir.boolValue {
+                return URL(fileURLWithPath: candidate)
+            }
+        }
+        return nil
+    }
+
+    /// Resolves the actual created artifact on disk for Finder reveal (handles `.001`, `.aa`, and `.cdr`),
+    /// falling back to the parent directory only for Finder viewer display.
     public static func resolveRevealURL(forReportedPath path: String, fileManager: FileManager = .default) -> URL {
+        if let createdFile = resolveCreatedArchiveURL(forReportedPath: path, fileManager: fileManager) {
+            return createdFile
+        }
         if fileManager.fileExists(atPath: path) {
             return URL(fileURLWithPath: path)
-        }
-        if fileManager.fileExists(atPath: path + ".001") {
-            return URL(fileURLWithPath: path + ".001")
-        }
-        if fileManager.fileExists(atPath: path + ".aa") {
-            return URL(fileURLWithPath: path + ".aa")
         }
         return URL(fileURLWithPath: path).deletingLastPathComponent()
     }

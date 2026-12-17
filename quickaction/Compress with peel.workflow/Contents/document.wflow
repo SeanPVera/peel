@@ -127,7 +127,7 @@ if "$PEEL_BIN" c "$@" -o "$OUT" -f "$FMT" &gt;/dev/null 2&gt;"$ERR_FILE"; then
     exit 0
 else
     ERR_MSG="$(cat "$ERR_FILE")"
-    /usr/bin/osascript -l JavaScript -e 'function run(argv) { var app = Application.currentApplication(); app.includeStandardAdditions = true; app.displayAlert("Compression Failed", { message: argv[0] || "Error: peel exited with non-zero status", as: "critical" }); }' "$ERR_MSG" &gt;/dev/null 2&gt;&amp;1 || true
+    /usr/bin/osascript -l JavaScript -e 'function run(argv) { var app = Application.currentApplication(); app.includeStandardAdditions = true; app.displayAlert("Compression Failed", { message: argv[0] || "Error: peel exited with non-zero status", as: "critical" }); }' -- "$ERR_MSG" &gt;/dev/null 2&gt;&amp;1 || true
     exit 1
 fi
 </string>

@@ -236,6 +236,7 @@ final class AppViewModel: ObservableObject {
 
         lastCompletedURL = nil
         statusHeadline = "Compressing to \(outputURL.lastPathComponent)…"
+        let compressStartedAt = Date()
         startOutputSizePolling(targetURL: outputURL)
         defer { stopOutputSizePolling() }
 
@@ -249,9 +250,12 @@ final class AppViewModel: ObservableObject {
             )
 
             // Optional opt-in trash of source items — ONLY via NSWorkspace.recycle, never rm,
-            // and ONLY after verifying an actual output archive file exists (never a parent-dir fallback).
+            // and ONLY after verifying a fresh, non-empty output archive file exists.
             if preferences.deleteSourceAfterCompress,
-               let verifiedArchive = ArchiveNaming.resolveCreatedArchiveURL(forReportedPath: outputURL.path),
+               let verifiedArchive = ArchiveNaming.resolveCreatedArchiveURL(
+                   forReportedPath: outputURL.path,
+                   notOlderThan: compressStartedAt
+               ),
                !inputs.map(\.standardizedFileURL).contains(verifiedArchive.standardizedFileURL) {
                 do {
                     try await PeelPreferences.moveSourcesToTrash(inputs)
@@ -392,9 +396,9 @@ final class AppViewModel: ObservableObject {
                 DispatchQueue.global(qos: .utility).async { [weak self] in
                     let bytes = Self.measureCurrentBytes(at: targetURL)
                     Task { @MainActor [weak self] in
-                        guard let self else { return }
+                        guard let self, self.pollGeneration == generation else { return }
                         self.isMeasuringSize = false
-                        guard self.isBusy, self.pollGeneration == generation else { return }
+                        guard self.isBusy else { return }
                         if bytes > 0 {
                             self.activeByteSizeText = ByteCountFormatter.string(
                                 fromByteCount: bytes,

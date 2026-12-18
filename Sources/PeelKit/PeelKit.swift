@@ -263,6 +263,20 @@ public struct PeelFileInspection: Sendable {
     public let detectedFormat: String?
     public let engines: [String]
 
+    public init(
+        url: URL,
+        isDirectory: Bool,
+        rawFormatLine: String,
+        detectedFormat: String?,
+        engines: [String]
+    ) {
+        self.url = url
+        self.isDirectory = isDirectory
+        self.rawFormatLine = rawFormatLine
+        self.detectedFormat = detectedFormat
+        self.engines = engines
+    }
+
     public var isArchive: Bool {
         !isDirectory && detectedFormat != nil
     }

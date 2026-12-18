@@ -91,16 +91,31 @@ public enum ArchiveNaming {
     }
 
     /// Returns the actual created archive file URL on disk (including `.001`, `.aa`, or `hdiutil`'s `.cdr` suffix),
-    /// or `nil` if no output archive file exists at the reported location.
+    /// requiring a non-empty regular file (and, when `notOlderThan` is given, a fresh modification timestamp)
+    /// so 0-byte or stale partial files from earlier runs are rejected.
     public static func resolveCreatedArchiveURL(
         forReportedPath path: String,
+        notOlderThan minDate: Date? = nil,
         fileManager: FileManager = .default
     ) -> URL? {
+        // Allow 1s slack for filesystem timestamp granularity
+        let threshold = minDate?.addingTimeInterval(-1.0)
         for candidate in [path, path + ".cdr", path + ".001", path + ".aa"] {
             var isDir: ObjCBool = false
-            if fileManager.fileExists(atPath: candidate, isDirectory: &isDir), !isDir.boolValue {
-                return URL(fileURLWithPath: candidate)
+            guard fileManager.fileExists(atPath: candidate, isDirectory: &isDir),
+                  !isDir.boolValue,
+                  let attrs = try? fileManager.attributesOfItem(atPath: candidate) else {
+                continue
             }
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            guard size > 0 else { continue }
+            if let threshold {
+                guard let mtime = attrs[.modificationDate] as? Date,
+                      mtime >= threshold else {
+                    continue
+                }
+            }
+            return URL(fileURLWithPath: candidate)
         }
         return nil
     }

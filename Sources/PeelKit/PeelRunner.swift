@@ -325,10 +325,11 @@ public final class PeelRunner: @unchecked Sendable {
         return outLines.first ?? "Error: peel exited with status \(output.status)"
     }
 
-    private static func looksLikePasswordFailure(
+    public static func looksLikePasswordFailure(
         stderrLine: String,
         archive: URL,
-        inspection: PeelFileInspection?
+        inspection: PeelFileInspection?,
+        isToolInstalled: (String) -> Bool = isSystemToolInstalled
     ) -> Bool {
         let lower = stderrLine.lowercased()
         if lower.contains("password") || lower.contains("encrypted") || lower.contains("wrong password") {
@@ -337,8 +338,12 @@ public final class PeelRunner: @unchecked Sendable {
 
         // In `peel.swift` v0.2.0, `extract()` catches `PeelError.toolFailed` across its extractor
         // loop and falls through to `PeelError.missingTool` ("required tool '...' not found — install it with: ...").
-        // Gate this fallback on the archive existing and stderr matching that swallowed `missingTool` message
-        // so `badUsage` errors (e.g. "archive not found") never trigger a false password prompt.
+        // Gate this fallback on:
+        //   1. the archive file existing on disk,
+        //   2. stderr matching the swallowed `missingTool` pattern, and
+        //   3. a password-capable extractor for this specific format actually being installed
+        //      (e.g. `hdiutil` on `.dmg` or `unzip` on `.zipx` cannot decrypt those formats without `7zz`,
+        //      and if `7zz` is genuinely missing we must surface the `missingTool` error directly).
         guard FileManager.default.fileExists(atPath: archive.path),
               stderrLine.contains("not found — install it with:") else {
             return false
@@ -357,10 +362,25 @@ public final class PeelRunner: @unchecked Sendable {
             return false
         }
 
-        let engines = (inspection?.engines.isEmpty == false)
-            ? inspection!.engines
-            : defaultEngines(for: formatName)
-        return engines.contains(where: isSystemToolInstalled)
+        let requiredPasswordTools = passwordCapableEngines(for: formatName, reportedEngines: inspection?.engines)
+        return requiredPasswordTools.contains(where: isToolInstalled)
+    }
+
+    /// Returns only the extractors that actually accept `-p` AND can handle encrypted archives of `formatName` in `peel.swift`.
+    private static func passwordCapableEngines(for formatName: String, reportedEngines: [String]?) -> [String] {
+        switch formatName {
+        case "7z", "wim", "cab", "arj", "zpaq", "dmg", "zipx":
+            // In `peel.swift`, `hdiutil` ignores `password` and Info-ZIP `unzip` doesn't support `zipx` methods;
+            // encrypted extraction for these requires `7zz` or `7z`.
+            return ["7zz", "7z"]
+        case "rar":
+            return ["unrar", "7zz", "7z"]
+        case "zip":
+            let base = (reportedEngines?.isEmpty == false) ? reportedEngines! : ["unzip", "7zz"]
+            return base.filter { ["unzip", "7zz", "7z"].contains($0) }
+        default:
+            return []
+        }
     }
 
     private static func defaultEngines(for formatName: String) -> [String] {
@@ -374,9 +394,14 @@ public final class PeelRunner: @unchecked Sendable {
         }
     }
 
-    private static func isSystemToolInstalled(_ name: String) -> Bool {
+    public static func isSystemToolInstalled(_ name: String) -> Bool {
         let fm = FileManager.default
-        let searchDirs = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        var searchDirs = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+            for entry in pathEnv.split(separator: ":").map(String.init) where !entry.isEmpty && !searchDirs.contains(entry) {
+                searchDirs.append(entry)
+            }
+        }
         for dir in searchDirs {
             if fm.isExecutableFile(atPath: "\(dir)/\(name)") {
                 return true

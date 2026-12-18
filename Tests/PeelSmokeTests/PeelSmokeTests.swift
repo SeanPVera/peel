@@ -333,8 +333,81 @@ struct PeelSmokeTests {
 
         // hdiutil UDTO writes `Disc.iso.cdr` -> detected as real created archive
         let cdrURL = tmp.appendingPathComponent("Disc.iso.cdr")
+        let startedAt = Date()
         try Data("iso".utf8).write(to: cdrURL)
-        #expect(ArchiveNaming.resolveCreatedArchiveURL(forReportedPath: missingISO.path)?.path == cdrURL.path)
+        #expect(ArchiveNaming.resolveCreatedArchiveURL(forReportedPath: missingISO.path, notOlderThan: startedAt)?.path == cdrURL.path)
+
+        // 0-byte empty/partial file must be rejected
+        let empty7z = tmp.appendingPathComponent("Empty.7z")
+        try Data().write(to: empty7z)
+        #expect(ArchiveNaming.resolveCreatedArchiveURL(forReportedPath: empty7z.path) == nil)
+
+        // Stale file older than `notOlderThan` must be rejected
+        let stale7z = tmp.appendingPathComponent("Stale.7z")
+        try Data("old".utf8).write(to: stale7z)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-120)],
+            ofItemAtPath: stale7z.path
+        )
+        #expect(ArchiveNaming.resolveCreatedArchiveURL(forReportedPath: stale7z.path, notOlderThan: Date()) == nil)
+    }
+
+    @Test("Genuinely missing 7zz does not trigger false password prompt on .7z, .rar, .dmg, or .zipx")
+    func missingExtractorDoesNotPromptForPassword() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peel-missing-tool-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let missingStderr = "Error: required tool '7zz' not found — install it with: brew install 7zip"
+        // Simulate a clean macOS machine without Homebrew 7zip/unrar (only system unzip & hdiutil present)
+        let stockMacTools: (String) -> Bool = { tool in
+            tool == "unzip" || tool == "hdiutil"
+        }
+
+        for (name, fmt, engines) in [
+            ("a.7z", "7z", ["7zz", "7z"]),
+            ("b.rar", "rar", ["unrar", "7zz"]),
+            ("c.dmg", "dmg", ["7zz", "hdiutil"]),
+            ("d.zipx", "zipx", ["7zz", "unzip"])
+        ] {
+            let fileURL = tmp.appendingPathComponent(name)
+            try Data("dummy".utf8).write(to: fileURL)
+            let insp = PeelFileInspection(
+                url: fileURL,
+                isDirectory: false,
+                rawFormatLine: "Format: \(fmt)",
+                detectedFormat: fmt,
+                engines: engines
+            )
+            #expect(
+                !PeelRunner.looksLikePasswordFailure(
+                    stderrLine: missingStderr,
+                    archive: fileURL,
+                    inspection: insp,
+                    isToolInstalled: stockMacTools
+                ),
+                "Missing 7zz must not prompt for password on \(fmt)"
+            )
+        }
+
+        // Conversely, when 7zz IS installed, a failed unauthenticated .7z triggers the password prompt
+        let sevenZipFile = tmp.appendingPathComponent("a.7z")
+        let sevenZipInsp = PeelFileInspection(
+            url: sevenZipFile,
+            isDirectory: false,
+            rawFormatLine: "Format: 7z",
+            detectedFormat: "7z",
+            engines: ["7zz", "7z"]
+        )
+        #expect(
+            PeelRunner.looksLikePasswordFailure(
+                stderrLine: missingStderr,
+                archive: sevenZipFile,
+                inspection: sevenZipInsp,
+                isToolInstalled: { $0 == "7zz" }
+            )
+        )
     }
 
     @Test("Missing archive surfaces badUsage CLI error instead of prompting for password")

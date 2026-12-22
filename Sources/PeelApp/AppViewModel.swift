@@ -55,6 +55,28 @@ final class AppViewModel: ObservableObject {
             ?? PeelFormatInfo(name: selectedFormat, extensions: [selectedFormat], canCreate: true)
     }
 
+    var sealPasswordText: String {
+        if currentFormatInfo.supportsPasswordOnCreate && !password.isEmpty {
+            return "Password set"
+        }
+        return "No password"
+    }
+
+    var sealSplitText: String {
+        let trimmed = splitValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "Single volume" }
+        return "Split \(trimmed) \(splitUnit.rawValue)"
+    }
+
+    var passwordNote: String {
+        if currentFormatInfo.supportsPasswordOnCreate {
+            return currentFormatInfo.name == "7z"
+                ? "AES-256, headers encrypted"
+                : "ZIP password uses legacy ZipCrypto"
+        }
+        return "Passwords apply to 7Z and ZIP"
+    }
+
     func revalidateSplitInput() {
         do {
             _ = try SplitSizeValidator.validate(

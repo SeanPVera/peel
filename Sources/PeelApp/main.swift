@@ -6,6 +6,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var viewModel: AppViewModel!
     private var dropWindow: FloatingDropWindow?
+    private var mainWindow: NSWindow?
     private var preferencesController: PreferencesWindowController!
     private var pendingOpenedURLs: [URL] = []
     private var didFinishLaunching = false
@@ -35,15 +36,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         setupFloatingDropWindow()
+        setupMainWindow()
 
         // If launched specifically by opening/dropping files, process them immediately;
-        // otherwise present the floating drop window.
+        // otherwise present the main window. The drop window stays available from the toolbar.
         if !pendingOpenedURLs.isEmpty {
             let queued = pendingOpenedURLs
             pendingOpenedURLs.removeAll()
+            showMainWindow()
             viewModel.handleIncomingURLs(queued)
         } else {
-            showDropWindow()
+            showMainWindow()
         }
     }
 
@@ -65,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Re-open the floating drop window when clicking the Dock icon while closed.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
-            showDropWindow()
+            showMainWindow()
         }
         return true
     }
@@ -73,20 +76,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Window Actions
 
     private func setupFloatingDropWindow() {
-        let rootView = DropWindowContentView(
+        let rootView = FloatingDropView(
             viewModel: viewModel,
-            preferences: viewModel.preferences,
-            onCloseWindow: { [weak self] in
-                self?.dropWindow?.orderOut(nil)
+            onChooseFiles: { [weak self] in
+                self?.chooseFilesFromOpenPanel()
             },
-            onMinimizeWindow: { [weak self] in
-                self?.dropWindow?.miniaturize(nil)
+            onOpenMainWindow: { [weak self] in
+                self?.showMainWindow()
             },
             onOpenPreferences: { [weak self] in
                 self?.openPreferences()
-            },
-            onChooseFiles: { [weak self] in
-                self?.chooseFilesFromOpenPanel()
             }
         )
         let hosting = NSHostingController(rootView: rootView)
@@ -108,6 +107,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.dropWindow = win
     }
 
+    private func setupMainWindow() {
+        let rootView = MainWindowView(
+            viewModel: viewModel,
+            preferences: viewModel.preferences,
+            onChooseFiles: { [weak self] in
+                self?.chooseFilesFromOpenPanel()
+            },
+            onOpenPreferences: { [weak self] in
+                self?.openPreferences()
+            },
+            onShowDropWindow: { [weak self] in
+                self?.showDropWindow()
+            }
+        )
+        let hosting = NSHostingController(rootView: rootView)
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 460),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Peel"
+        win.backgroundColor = PeelTheme.paperNS
+        win.contentViewController = hosting
+        win.isReleasedWhenClosed = false
+        win.minSize = NSSize(width: 680, height: 420)
+        win.setContentSize(NSSize(width: 760, height: 460))
+        win.center()
+        win.setFrameAutosaveName("PeelMainWindow")
+        self.mainWindow = win
+    }
+
+    @objc func showMainWindow() {
+        if mainWindow == nil {
+            setupMainWindow()
+        }
+        mainWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     @objc func showDropWindow() {
         if dropWindow == nil {
             setupFloatingDropWindow()
@@ -118,9 +157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func closeCurrentWindow() {
         if let keyWin = NSApp.keyWindow {
-            keyWin.close()
+            keyWin.performClose(nil)
         } else {
-            dropWindow?.orderOut(nil)
+            mainWindow?.orderOut(nil)
         }
     }
 
@@ -229,10 +268,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let windowMenu = NSMenu(title: "Window")
         windowMenuItem.submenu = windowMenu
 
+        let mainWinItem = NSMenuItem(
+            title: "Peel",
+            action: #selector(showMainWindow),
+            keyEquivalent: "1"
+        )
+        mainWinItem.target = self
+        windowMenu.addItem(mainWinItem)
+
         let dropWinItem = NSMenuItem(
             title: "Drop Window",
             action: #selector(showDropWindow),
-            keyEquivalent: "1"
+            keyEquivalent: "2"
         )
         dropWinItem.target = self
         windowMenu.addItem(dropWinItem)

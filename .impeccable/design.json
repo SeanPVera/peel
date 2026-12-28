@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T17:20:00Z",
+  "title": "Design System: Peel",
+  "extensions": {
+    "colorMeta": {
+      "paper": { "role": "neutral", "displayName": "Desk Paper", "canonical": "#F3F0E8", "tonalRamp": ["#2A2824", "#4A453C", "#6E675C", "#9A9184", "#C4BBAE", "#DDD6C8", "#F3F0E8", "#FBFAF6"] },
+      "ink": { "role": "neutral", "displayName": "Graphite", "canonical": "#2A2C28", "tonalRamp": ["#141512", "#2A2C28", "#454840", "#6A6D64", "#94978E", "#B8BAB3", "#D5D6D1", "#F0F1EE"] },
+      "tape": { "role": "primary", "displayName": "Packing Tape", "canonical": "#E8B038", "tonalRamp": ["#3A2A0C", "#6B4E12", "#9A7218", "#C49220", "#E8B038", "#F0C45E", "#F6D98A", "#FBECC4"] },
+      "done": { "role": "neutral", "displayName": "Finished Green", "canonical": "#376549", "tonalRamp": ["#163024", "#24503A", "#376549", "#4E8462", "#6FA382", "#98C0A6", "#C2DCCB", "#E7F3EB"] }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Drop headline", "purpose": "Drop well instruction." },
+      "label": { "displayName": "Label", "purpose": "Option labels and seal text." }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": [
+      { "name": "main-min", "value": "680px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Seal band",
+      "kind": "custom",
+      "refersTo": "seal-band",
+      "description": "Live summary of format, password, and volume.",
+      "html": "<div class=\"ds-seal\"><span>7Z</span><span>No password</span><span>Single volume</span></div>",
+      "css": ".ds-seal { display: flex; background: #E8B038; color: #3A2A0C; border-radius: 6px; font: 600 12px SF Pro, system-ui, sans-serif; } .ds-seal span { flex: 1; text-align: center; padding: 9px 8px; }"
+    },
+    {
+      "name": "Drop well",
+      "kind": "card",
+      "refersTo": "drop-well",
+      "description": "Primary drop target.",
+      "html": "<div class=\"ds-well\"><p>Drop files to compress, or an archive to extract</p><button class=\"ds-choose\">Choose Files</button></div>",
+      "css": ".ds-well { background: #F9F7F2; color: #2A2C28; border: 1px dashed rgba(42,44,40,0.28); border-radius: 10px; padding: 28px; text-align: center; font: 600 16px SF Pro, system-ui, sans-serif; } .ds-choose { margin-top: 12px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Packing-tape Desk",
+    "overview": "Warm paper ground, graphite type, one amber seal band. Native Mac controls. The drop is the job.",
+    "keyCharacteristics": ["Paper ground", "Amber seal", "Split main window", "Native chrome"],
+    "rules": [{ "name": "The One Seal Rule", "body": "Amber is for the seal and the targeted drop wash.", "section": "colors" }],
+    "dos": ["Keep the seal band as the live archive summary.", "Use native window chrome."],
+    "donts": ["Do not restore the illustrated badge.", "Do not use amber for ordinary buttons."]
+  }
+}

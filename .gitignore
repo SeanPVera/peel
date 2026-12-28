@@ -6,3 +6,7 @@ peel
 build/
 .build/
 .swiftpm/
+.impeccable/mocks/
+.impeccable/build/
+.impeccable/questions/
+.impeccable/review/

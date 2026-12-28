@@ -12,10 +12,10 @@ public enum DropActionPreference: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .automatic: return "Automatic (Compress files, Extract archives)"
-        case .ask: return "Ask Every Time"
-        case .compress: return "Always Compress"
-        case .extract: return "Always Extract"
+        case .automatic: return "Automatic"
+        case .ask: return "Ask every time"
+        case .compress: return "Always compress"
+        case .extract: return "Always extract"
         }
     }
 }
